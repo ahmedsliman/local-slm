@@ -1,6 +1,6 @@
 # 🧠 [local-slm] local-llm-setup
 
-> One-script setup for running local LLMs on your Linux machine using **llama.cpp**.  
+> One-script setup for running local LLMs on any Linux machine using **llama.cpp**.  
 > Supports NVIDIA GPU acceleration, interactive model selection based on your VRAM, and VS Code Continue integration out of the box.
 
 ---
@@ -11,7 +11,7 @@
 - Detects your NVIDIA GPU and VRAM automatically
 - Lets you **pick models interactively** — only showing what fits your hardware
 - Builds llama.cpp from source with CUDA support (or CPU-only fallback)
-- Downloads models from Hugging Face (skips already-downloaded ones)
+- Downloads models from Hugging Face (skips already-downloaded ones on re-runs)
 - Adds shell aliases to both `.zshrc` and `.bashrc`
 - Configures the **VS Code Continue extension** for local AI code completion
 - Runs a smoke test to confirm everything works
@@ -41,6 +41,26 @@
 | Llama 3.1 70B | ~40 GB |
 | Phi-3 Mini 3.8B | ~2.4 GB |
 | Phi-4 14B | ~9.1 GB |
+
+---
+
+## 🗂️ Default install location
+
+Everything is installed under:
+
+```
+~/.local/share/local-llm/
+├── llama.cpp/          # source + build
+│   ├── build/bin/      # llama-cli, llama-server
+│   └── models/         # downloaded .gguf files
+└── venv/               # Python env for huggingface_hub
+```
+
+You can override this before running:
+
+```bash
+LOCAL_LLM_DIR=~/my-llms ./setup-local-llm.sh
+```
 
 ---
 
@@ -96,8 +116,6 @@ curl http://localhost:8080/v1/chat/completions \
 
 ## 🖥️ Step-by-step walkthrough
 
-The script runs 9 steps — here is what happens at each one:
-
 **Step 1 — System dependencies**  
 Checks which apt packages are missing and installs only those. Packages: `git cmake build-essential wget bc jq curl python3 python3-pip python3-venv`.
 
@@ -108,22 +126,22 @@ Runs `nvidia-smi` to detect your GPU and read VRAM. If not found, you are asked 
 Displays a numbered menu of all available models. Models that fit in your detected VRAM are marked `[FITS]`. You enter the numbers of the models you want (e.g. `1 4`). You can select models marked `[TOO LARGE]` — they will partially offload to CPU.
 
 **Step 4 — Clone llama.cpp**  
-Clones `https://github.com/ggerganov/llama.cpp` into `~/github/learning/llm-stress-test/llama.cpp`. If already cloned, pulls the latest changes.
+Clones `https://github.com/ggerganov/llama.cpp` into `$LOCAL_LLM_DIR/llama.cpp`. If already cloned, pulls the latest changes.
 
 **Step 5 — Build llama.cpp**  
 Compiles with `-DGGML_CUDA=ON` if GPU is available, or plain CPU otherwise. Asks before rebuilding if binaries already exist. Uses all CPU cores (`nproc`).
 
 **Step 6 — Download models**  
-Creates a Python venv, installs `huggingface_hub`, authenticates via `hf auth login` if needed, then downloads each selected model using `hf download`. Already-present files are skipped automatically.
+Creates a Python venv, installs `huggingface_hub`, authenticates via `hf auth login` if needed, then downloads each selected model. Already-present files are skipped automatically.
 
 **Step 7 — Shell aliases**  
 Appends `export` and `alias` blocks to both `~/.zshrc` and `~/.bashrc`. Idempotent — re-running the script will not duplicate entries.
 
 **Step 8 — VS Code Continue config**  
-Writes `~/.continue/config.yaml` with all selected models registered as OpenAI-compatible providers. The first model is set as the tab autocomplete model.
+Writes `~/.continue/config.yaml` with all selected models registered as OpenAI-compatible providers. The first selected model is set as the tab autocomplete model.
 
 **Step 9 — Smoke test**  
-Runs a 20-token inference on the first selected model and checks the output for recognisable content. Warns (not fails) if the pattern is not matched.
+Runs a 20-token inference on the first selected model and checks the output. Warns (does not fail) if the pattern is not matched.
 
 ---
 
@@ -141,13 +159,13 @@ Runs a 20-token inference on the first selected model and checks the output for 
 | 8 | Phi-3 Mini 3.8B | 2.5 GB | ≤4 GB VRAM, very efficient |
 | 9 | Phi-4 14B | 9.5 GB | 10+ GB VRAM, strong reasoning |
 
-All models use the **Q4_K_M** quantization — the best balance of size, speed, and quality for most hardware.
+All models use **Q4_K_M** quantization — the best balance of size, speed, and quality for most hardware.
 
 ---
 
 ## ➕ How to add more models
 
-The entire model catalogue lives in a single `declare -a MODEL_CATALOGUE` block near the top of `setup-local-llm.sh`. Each line follows this format:
+The entire catalogue lives in a single `declare -a MODEL_CATALOGUE` block near the top of `setup-local-llm.sh`. Each entry follows this format:
 
 ```
 "KEY|DISPLAY_LABEL|HF_REPO|HF_GLOB|LOCAL_SUBDIR|FILENAME|MIN_VRAM_MB|NGL"
@@ -163,14 +181,14 @@ Field reference:
 
 | Field | Example | Notes |
 |---|---|---|
-| KEY | `codegemma7b` | Used for shell alias name and Continue model id |
-| DISPLAY_LABEL | `CodeGemma 7B (Q4_K_M ~4.8 GB) - needs 6 GB VRAM` | Shown in the selection menu |
-| HF_REPO | `bartowski/codegemma-7b-it-GGUF` | Hugging Face repo path |
-| HF_GLOB | `*Q4_K_M.gguf` | File pattern passed to `hf download --include` |
+| KEY | `codegemma7b` | Shell alias name and Continue model id |
+| DISPLAY_LABEL | `CodeGemma 7B ...` | Shown in the selection menu |
+| HF_REPO | `bartowski/codegemma-7b-it-GGUF` | Hugging Face repo |
+| HF_GLOB | `*Q4_K_M.gguf` | Pattern passed to `hf download --include` |
 | LOCAL_SUBDIR | `codegemma-7b` | Folder under `models/` |
 | FILENAME | `codegemma-7b-it-Q4_K_M.gguf` | Normalised filename used by aliases |
-| MIN_VRAM_MB | `5500` | Model shown as `[FITS]` above this threshold |
-| NGL | `99` | GPU layers. Use `99` for full offload, lower for partial |
+| MIN_VRAM_MB | `5500` | Threshold for `[FITS]` tag |
+| NGL | `99` | GPU layers. `99` = full offload, lower = partial |
 
 After editing, re-run the script — only newly selected models will be downloaded.
 
@@ -187,66 +205,64 @@ sudo reboot
 ```
 
 **Build fails with CUDA errors**  
-Make sure your NVIDIA driver version is compatible with `nvidia-cuda-toolkit`. Check versions:
+Make sure your NVIDIA driver and CUDA toolkit versions are compatible:
 ```bash
-nvidia-smi          # shows driver version
-nvcc --version      # shows CUDA version
+nvidia-smi     # shows driver version
+nvcc --version # shows CUDA version
 ```
+If there is a mismatch, install the matching toolkit from [developer.nvidia.com/cuda-downloads](https://developer.nvidia.com/cuda-downloads).
 
-If there is a mismatch, install the toolkit version matching your driver from [developer.nvidia.com/cuda-downloads](https://developer.nvidia.com/cuda-downloads).
-
-**`hf` command not found**  
-The script installs `huggingface_hub` into a venv. If you call `hf` outside the script, activate the venv first:
+**`hf` command not found outside the script**  
+The script installs `huggingface_hub` into an isolated venv. Activate it manually if needed:
 ```bash
-source ~/github/learning/llm-stress-test/venv/bin/activate
+source ~/.local/share/local-llm/venv/bin/activate
 hf whoami
 ```
 
 **Aliases not available after running the script**  
-You need to reload your shell config:
+Reload your shell config:
 ```bash
 source ~/.zshrc    # zsh
 source ~/.bashrc   # bash
 ```
 
 **Model generates garbage or stops immediately**  
-The smoke test is a soft check. Try running manually with more tokens:
+Try running manually with more tokens:
 ```bash
 qwen3b "Write a Python hello world" --n-predict 100
 ```
-
-If it still fails, the GGUF file may be partially downloaded. Delete it and re-run:
+If it still fails, the file may be partially downloaded. Delete it and re-run:
 ```bash
-rm ~/github/learning/llm-stress-test/llama.cpp/models/qwen2.5-coder-3b/*.gguf
+rm ~/.local/share/local-llm/models/qwen2.5-coder-3b/*.gguf
 ./setup-local-llm.sh
 ```
 
 **VS Code Continue not picking up local models**  
-Make sure the server is running before opening VS Code:
+Make sure the model server is running before opening VS Code:
 ```bash
 qwen3b-server    # keep this terminal open
 ```
-Then in VS Code, open the Continue panel and select your local model from the dropdown.
+Then open the Continue panel in VS Code and select your model from the dropdown.
 
 **Out of VRAM during inference**  
-Reduce the number of GPU layers. Edit the alias in `~/.zshrc` / `~/.bashrc` and lower `-ngl`:
+Reduce GPU layers by editing the alias in `~/.zshrc` or `~/.bashrc`:
 ```bash
-# Change -ngl 99 to -ngl 10 to offload fewer layers
+# Lower -ngl to offload fewer layers to GPU
 alias qwen7b="llama-cli -m ... -ngl 10 ..."
+source ~/.zshrc
 ```
 
 ---
 
 ## 🗺️ Roadmap
 
-- [ ] Support for ROCm (AMD GPU) build flag
+- [ ] ROCm (AMD GPU) build flag support
 - [ ] `--update` flag to pull latest llama.cpp and rebuild without re-downloading models
 - [ ] `--remove MODEL_KEY` flag to delete a model and clean up its aliases
 - [ ] Automatic quantization selection based on available disk space
-- [ ] Support for multi-GPU setups (`CUDA_VISIBLE_DEVICES`)
+- [ ] Multi-GPU support via `CUDA_VISIBLE_DEVICES`
 - [ ] Optional Ollama mode as an alternative backend
 - [ ] Docker Compose variant for containerised deployments
-- [ ] GitHub Actions workflow to test the script on a clean Ubuntu runner
 
 ---
 
@@ -262,8 +278,8 @@ Contributions are welcome! Here is how to get started:
 
 **Good first contributions:**
 - Adding a new model to `MODEL_CATALOGUE`
-- Adding a new troubleshooting entry based on an issue you hit
-- Testing on a different GPU (RTX 3000/4000 series, Quadro, etc.) and reporting results
+- Adding a troubleshooting entry based on an issue you encountered
+- Testing on a different GPU and reporting results in an issue
 
 Please keep changes focused and avoid breaking the single-file design of the script.
 

@@ -18,13 +18,16 @@ section() { echo -e "\n${BOLD}━━━  $*  ━━━${RESET}"; }
 ask()     { echo -e "${YELLOW}[?]${RESET} $*"; }
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
-BASE_DIR="$HOME/github/learning/llm-stress-test"
-LLAMA_DIR="$BASE_DIR/llama.cpp"
+# Everything lives under ~/.local/share/local-llm — no project-specific paths.
+# Override by setting LOCAL_LLM_DIR before running the script.
+LOCAL_LLM_DIR="${LOCAL_LLM_DIR:-$HOME/.local/share/local-llm}"
+
+LLAMA_DIR="$LOCAL_LLM_DIR/llama.cpp"
 BUILD_DIR="$LLAMA_DIR/build"
 BIN_DIR="$BUILD_DIR/bin"
-MODELS_DIR="$LLAMA_DIR/models"
+MODELS_DIR="$LOCAL_LLM_DIR/models"
+VENV_DIR="$LOCAL_LLM_DIR/venv"
 CONTINUE_DIR="$HOME/.continue"
-VENV_DIR="$BASE_DIR/venv"
 
 # ── Runtime state ─────────────────────────────────────────────────────────────
 USE_CUDA=false
@@ -41,7 +44,7 @@ declare -a MODEL_CATALOGUE=(
     "qwen7b|Qwen2.5-Coder 7B  (Q4_K_M ~4.7 GB) - needs 6 GB VRAM|bartowski/Qwen2.5-Coder-7B-Instruct-GGUF|*Q4_K_M.gguf|qwen2.5-coder-7b|Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf|5000|99"
     "qwen14b|Qwen2.5-Coder 14B (Q4_K_M ~9.0 GB) - needs 10 GB VRAM|bartowski/Qwen2.5-Coder-14B-Instruct-GGUF|*Q4_K_M.gguf|qwen2.5-coder-14b|Qwen2.5-Coder-14B-Instruct-Q4_K_M.gguf|9500|99"
     "deepseek7b|DeepSeek-Coder 6.7B (Q4_K_M ~4.1 GB) - needs 5 GB VRAM|TheBloke/deepseek-coder-6.7B-instruct-GGUF|*Q4_K_M.gguf|deepseek|deepseek-coder-6.7b-instruct.Q4_K_M.gguf|4500|20"
-    "deepseek33b|DeepSeek-Coder 33B  (Q4_K_M ~19 GB) - needs 20 GB VRAM|TheBloke/deepseek-coder-33B-instruct-GGUF|*Q4_K_M.gguf|deepseek-33b|deepseek-coder-33b-instruct.Q4_K_M.gguf|20000|60"
+    "deepseek33b|DeepSeek-Coder 33B  (Q4_K_M ~19 GB)  - needs 20 GB VRAM|TheBloke/deepseek-coder-33B-instruct-GGUF|*Q4_K_M.gguf|deepseek-33b|deepseek-coder-33b-instruct.Q4_K_M.gguf|20000|60"
     "llama8b|Llama 3.1 8B      (Q4_K_M ~4.9 GB) - needs 6 GB VRAM|bartowski/Meta-Llama-3.1-8B-Instruct-GGUF|*Q4_K_M.gguf|llama3-8b|Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf|5500|99"
     "llama70b|Llama 3.1 70B     (Q4_K_M ~40 GB)  - needs 40 GB VRAM|bartowski/Meta-Llama-3.1-70B-Instruct-GGUF|*Q4_K_M.gguf|llama3-70b|Meta-Llama-3.1-70B-Instruct-Q4_K_M.gguf|42000|80"
     "phi3mini|Phi-3 Mini 3.8B   (Q4_K_M ~2.4 GB) - best for 4 GB VRAM|bartowski/Phi-3-mini-4k-instruct-GGUF|*Q4_K_M.gguf|phi3-mini|Phi-3-mini-4k-instruct-Q4_K_M.gguf|2500|99"
@@ -128,9 +131,9 @@ section "STEP 3 - Model selection"
 echo ""
 if $USE_CUDA; then
     info "Detected VRAM: ${VRAM_MB} MiB"
-    info "Models that fit in your VRAM are marked [FITS], others are marked [TOO LARGE]"
+    info "Models that fit in your VRAM are marked [FITS], others [TOO LARGE]"
 else
-    info "CPU-only mode — all models will run on CPU (performance will vary by size)"
+    info "CPU-only mode — all models will run on CPU (performance varies by size)"
 fi
 echo ""
 
@@ -158,7 +161,7 @@ done
 echo ""
 info "Enter the numbers of the models you want to install, separated by spaces."
 info "Example:  1 4   or   1 2 4"
-warn "You can select models marked [TOO LARGE] — they will run partially on CPU."
+warn "You can select [TOO LARGE] models — they will partially offload to CPU."
 ask  "Your selection: "
 read -rp "" USER_SELECTION
 
@@ -187,13 +190,13 @@ echo ""
 # =============================================================================
 section "STEP 4 - llama.cpp source"
 
-mkdir -p "$BASE_DIR"
+mkdir -p "$LOCAL_LLM_DIR"
 
 if [[ -d "$LLAMA_DIR/.git" ]]; then
     info "llama.cpp already cloned — pulling latest..."
     git -C "$LLAMA_DIR" pull --ff-only || warn "Git pull failed (local changes?). Skipping update."
 else
-    info "Cloning llama.cpp..."
+    info "Cloning llama.cpp into $LLAMA_DIR ..."
     git clone https://github.com/ggerganov/llama.cpp.git "$LLAMA_DIR"
 fi
 ok "llama.cpp source ready."
@@ -288,7 +291,7 @@ deactivate
 # =============================================================================
 section "STEP 7 - Shell configuration"
 
-MARKER="# llama.cpp local LLM setup (added by setup-local-llm.sh)"
+MARKER="# local-llm setup (added by setup-local-llm.sh)"
 
 ALIAS_BLOCK="
 $MARKER
@@ -312,7 +315,7 @@ alias ${KEY}-server=\"llama-server -m \$LLAMA_MODELS/${SUBDIR}/${FILENAME} -ngl 
 "
     (( PORT++ ))
 done
-ALIAS_BLOCK+="# end llama.cpp setup"
+ALIAS_BLOCK+="# end local-llm setup"
 
 add_to_shell_rc() {
     local RC="$1"
@@ -365,7 +368,7 @@ done
 
 OVERWRITE_CFG=true
 if [[ -f "$CONTINUE_CFG" ]]; then
-    ask "Continue config already exists. Overwrite? [y/N]"
+    ask "Continue config already exists at $CONTINUE_CFG. Overwrite? [y/N]"
     read -rp "" OW
     [[ "$OW" =~ ^[Yy]$ ]] || OVERWRITE_CFG=false
 fi
@@ -439,8 +442,12 @@ for ENTRY in "${SELECTED_MODELS[@]}"; do
     (( PORT++ ))
 done
 echo ""
-echo -e "VS Code Continue config:  ${CYAN}$CONTINUE_CFG${RESET}"
-echo -e "Models stored at:         ${CYAN}$MODELS_DIR${RESET}"
+echo -e "VS Code Continue config : ${CYAN}$CONTINUE_CFG${RESET}"
+echo -e "Models stored at        : ${CYAN}$MODELS_DIR${RESET}"
+echo -e "llama.cpp binaries      : ${CYAN}$BIN_DIR${RESET}"
+echo ""
+echo -e "To change the install location, set LOCAL_LLM_DIR before running:"
+echo -e "  ${CYAN}LOCAL_LLM_DIR=~/my-llms ./setup-local-llm.sh${RESET}"
 echo ""
 echo -e "To add more models later, re-run this script — existing downloads are skipped automatically."
 echo ""
